@@ -103,3 +103,31 @@ export function nearestUpcoming(events: MeetingView[], todayISO: string): Meetin
     .filter((e) => e.date >= todayISO)
     .sort((a, b) => a.date.localeCompare(b.date))[0];
 }
+
+export interface YearMonth {
+  year: number;
+  month: number;
+}
+
+export interface MonthBounds {
+  min: YearMonth;
+  max: YearMonth;
+}
+
+const monthIndex = (ym: YearMonth): number => ym.year * 12 + ym.month;
+
+function isoToYearMonth(iso: string): YearMonth {
+  const d = new Date(`${iso}T00:00:00Z`);
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth() };
+}
+
+// Navigable span runs from the earlier of (first event, today) to the later of (last event, today), so crawlers can't page months forever.
+export function monthBounds(events: MeetingView[], todayISO: string): MonthBounds {
+  const dates = [todayISO, ...events.map((e) => e.date)].sort((a, b) => a.localeCompare(b));
+  return { min: isoToYearMonth(dates[0]), max: isoToYearMonth(dates[dates.length - 1]) };
+}
+
+export function isWithinBounds(ym: YearMonth, bounds: MonthBounds): boolean {
+  const i = monthIndex(ym);
+  return i >= monthIndex(bounds.min) && i <= monthIndex(bounds.max);
+}

@@ -106,9 +106,50 @@ describe('/meetings calendar + agenda', () => {
     expect(html).not.toContain('Jump to the next meeting');
   });
 
-  it('exposes previous/next month navigation links', async () => {
-    const html = await renderWith([], 'http://localhost/meetings?month=2050-06');
-    expect(html).toContain('href="/meetings?month=2050-05"');
-    expect(html).toContain('href="/meetings?month=2050-07"');
+  it('exposes nofollow previous/next month navigation links inside the event span', async () => {
+    const html = await renderWith([FUTURE], 'http://localhost/meetings?month=2050-06');
+    expect(html).toMatch(/href="\/meetings\?month=2050-05"\s+rel="nofollow"/);
+    expect(html).toMatch(/href="\/meetings\?month=2050-07"\s+rel="nofollow"/);
+  });
+
+  it('drops the next-month link at the last month with events', async () => {
+    const html = await renderWith([FUTURE]);
+    expect(html).toContain('href="/meetings?month=2099-11"');
+    expect(html).not.toContain('href="/meetings?month=2100-01"');
+  });
+
+  it('drops the previous-month link at the first month with events', async () => {
+    const html = await renderWith([PAST], 'http://localhost/meetings?month=2000-01');
+    expect(html).not.toContain('href="/meetings?month=1999-12"');
+    expect(html).toContain('href="/meetings?month=2000-02"');
+  });
+});
+
+// Full response so status and headers are visible, not just the rendered HTML.
+async function respondWith(rows: EventRow[], url: string): Promise<Response> {
+  vi.resetModules();
+  vi.doMock(src('db/event'), () => ({ listEvents: async () => rows }));
+  const { default: Meetings } = await import('../src/pages/meetings.astro');
+  const res = await (await AstroContainer.create()).renderToResponse(Meetings, { request: new Request(url) });
+  vi.doUnmock(src('db/event'));
+  return res;
+}
+
+describe('/meetings crawl limits and caching', () => {
+  it('404s a month outside the span of events and today', async () => {
+    const res = await respondWith([FUTURE], 'http://localhost/meetings?month=2100-01');
+    expect(res.status).toBe(404);
+  });
+
+  it('404s a malformed month param', async () => {
+    const res = await respondWith([FUTURE], 'http://localhost/meetings?month=garbage');
+    expect(res.status).toBe(404);
+  });
+
+  it('CDN-caches the page under the events tag', async () => {
+    const res = await respondWith([FUTURE], 'http://localhost/meetings');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Vercel-Cache-Tag')).toBe('events');
+    expect(res.headers.get('Cache-Control')).toMatch(/s-maxage=\d+/);
   });
 });

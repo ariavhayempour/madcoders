@@ -8,6 +8,8 @@ import {
   eventsInMonth,
   groupByDate,
   nearestUpcoming,
+  monthBounds,
+  isWithinBounds,
 } from '../../src/lib/meeting-calendar';
 import type { MeetingView } from '../../src/lib/split-meetings';
 
@@ -138,5 +140,32 @@ describe('nearestUpcoming', () => {
 
   it('returns undefined when nothing is upcoming', () => {
     expect(nearestUpcoming([{ id: 'past', date: '2050-01-01' }], TODAY)).toBeUndefined();
+  });
+});
+
+describe('monthBounds / isWithinBounds', () => {
+  const events: MeetingView[] = [
+    { id: 'a', date: '2050-08-20' },
+    { id: 'b', date: '2049-11-02' },
+  ];
+
+  it('spans from the earliest to the latest of the events and today', () => {
+    expect(monthBounds(events, TODAY)).toEqual({ min: { year: 2049, month: 10 }, max: { year: 2050, month: 7 } });
+  });
+
+  it('collapses to the current month when there are no events', () => {
+    expect(monthBounds([], TODAY)).toEqual({ min: { year: 2050, month: 5 }, max: { year: 2050, month: 5 } });
+  });
+
+  it('extends to today when every event is in the past', () => {
+    expect(monthBounds([{ id: 'old', date: '2040-01-01' }], TODAY).max).toEqual({ year: 2050, month: 5 });
+  });
+
+  it('includes both endpoints and rejects months just outside them', () => {
+    const bounds = monthBounds(events, TODAY);
+    expect(isWithinBounds({ year: 2049, month: 10 }, bounds)).toBe(true);
+    expect(isWithinBounds({ year: 2050, month: 7 }, bounds)).toBe(true);
+    expect(isWithinBounds({ year: 2049, month: 9 }, bounds)).toBe(false);
+    expect(isWithinBounds({ year: 2050, month: 8 }, bounds)).toBe(false);
   });
 });
