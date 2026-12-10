@@ -4,9 +4,9 @@ export const prerender = false;
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { listEvents } from '../db/event';
 import { splitMeetings, type MeetingView } from '../lib/split-meetings';
-import { REVALIDATE_CACHE_CONTROL } from '../lib/cache-headers';
+import { applyEventsCacheHeaders } from '../lib/cache-headers';
 
-Astro.response.headers.set('Cache-Control', REVALIDATE_CACHE_CONTROL);
+applyEventsCacheHeaders(Astro.response.headers);
 
 const rows = await listEvents();
 const view: MeetingView[] = rows.map((r) => ({

@@ -13,10 +13,11 @@ import {
   eventsInMonth,
   groupByDate,
   nearestUpcoming,
+  parseMonthParam,
+  monthBounds,
+  isWithinBounds,
 } from '../lib/meeting-calendar';
-import { REVALIDATE_CACHE_CONTROL } from '../lib/cache-headers';
-
-Astro.response.headers.set('Cache-Control', REVALIDATE_CACHE_CONTROL);
+import { applyEventsCacheHeaders } from '../lib/cache-headers';
 
 const rows = await listEvents();
 const events: MeetingView[] = rows.map((r) => ({
@@ -28,7 +29,16 @@ const events: MeetingView[] = rows.map((r) => ({
 }));
 const today = new Date().toISOString().slice(0, 10); // request time — advances without a redeploy
 
-const { year, month } = resolveFocusMonth(Astro.url.searchParams.get('month'), events, today);
+const bounds = monthBounds(events, today);
+const monthQuery = Astro.url.searchParams.get('month');
+if (monthQuery !== null) {
+  const requested = parseMonthParam(monthQuery);
+  // Unknown or out-of-span months 404 instead of minting endless uncached calendar pages.
+  if (!requested || !isWithinBounds(requested, bounds)) return new Response(null, { status: 404 });
+}
+applyEventsCacheHeaders(Astro.response.headers);
+
+const { year, month } = resolveFocusMonth(monthQuery, events, today);
 const cells = buildMonthCells(year, month, today);
 const monthEvents = eventsInMonth(events, year, month);
 const groups = groupByDate(monthEvents);
@@ -36,8 +46,8 @@ const next = nearestUpcoming(events, today);
 
 const prevShift = shiftMonth(year, month, -1);
 const nextShift = shiftMonth(year, month, 1);
-const prevParam = monthParam(prevShift.year, prevShift.month);
-const nextParam = monthParam(nextShift.year, nextShift.month);
+const prevParam = isWithinBounds(prevShift, bounds) ? monthParam(prevShift.year, prevShift.month) : null;
+const nextParam = isWithinBounds(nextShift, bounds) ? monthParam(nextShift.year, nextShift.month) : null;
 
 // UTC formatters match the UTC-midnight parse of an ISO date, avoiding an off-by-one day shift.
 const monthFmt = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -76,16 +86,26 @@ const eventCountOn = (iso: string): number => events.filter((e) => e.date === is
             <div class="mb-4 flex items-center justify-between">
               <p class="font-mono text-sm font-semibold text-foreground">{monthLabel}</p>
               <div class="flex gap-1.5">
-                <a
-                  href={`/meetings?month=${prevParam}`}
-                  aria-label="Previous month"
-                  class="flex h-8 w-8 items-center justify-center rounded-full border border-editor-line font-mono text-editor-text-dim transition-colors hover:border-cardinal hover:text-cardinal-700"
-                >‹</a>
-                <a
-                  href={`/meetings?month=${nextParam}`}
-                  aria-label="Next month"
-                  class="flex h-8 w-8 items-center justify-center rounded-full border border-editor-line font-mono text-editor-text-dim transition-colors hover:border-cardinal hover:text-cardinal-700"
-                >›</a>
+                {prevParam ? (
+                  <a
+                    href={`/meetings?month=${prevParam}`}
+                    rel="nofollow"
+                    aria-label="Previous month"
+                    class="flex h-8 w-8 items-center justify-center rounded-full border border-editor-line font-mono text-editor-text-dim transition-colors hover:border-cardinal hover:text-cardinal-700"
+                  >‹</a>
+                ) : (
+                  <span aria-hidden="true" class="flex h-8 w-8 items-center justify-center rounded-full border border-editor-line font-mono text-editor-text-dim/40">‹</span>
+                )}
+                {nextParam ? (
+                  <a
+                    href={`/meetings?month=${nextParam}`}
+                    rel="nofollow"
+                    aria-label="Next month"
+                    class="flex h-8 w-8 items-center justify-center rounded-full border border-editor-line font-mono text-editor-text-dim transition-colors hover:border-cardinal hover:text-cardinal-700"
+                  >›</a>
+                ) : (
+                  <span aria-hidden="true" class="flex h-8 w-8 items-center justify-center rounded-full border border-editor-line font-mono text-editor-text-dim/40">›</span>
+                )}
               </div>
             </div>
 
@@ -187,6 +207,7 @@ const eventCountOn = (iso: string): number => events.filter((e) => e.date === is
                 {next && (
                   <a
                     href={`/meetings?month=${next.date.slice(0, 7)}#d-${next.date}`}
+                    rel="nofollow"
                     class="mt-3 inline-block font-mono text-sm font-medium text-cardinal-700 underline underline-offset-2 hover:no-underline"
                   >
                     Jump to the next meeting — {formatShort(next.date)}

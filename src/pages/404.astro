@@ -1,0 +1,30 @@
+---
+// Prerendered so Vercel serves unmatched paths as static /404.html without invoking the SSR function.
+export const prerender = true;
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+<BaseLayout
+  title="Page Not Found"
+  description="The page you were looking for doesn't exist."
+  path="/404"
+>
+  <div class="editor-grid">
+    <div class="gutter" aria-hidden="true" data-line-gutter></div>
+
+    <div class="min-w-0">
+      <div class="mx-auto max-w-4xl px-6 py-20 sm:py-28">
+        <p class="mb-3 font-mono text-[13px] text-editor-text-faint"># 404.md</p>
+        <h1 class="max-w-[16ch] text-[clamp(2.2rem,4.6vw,3.4rem)] leading-[1.08] font-extrabold tracking-[-0.03em] text-balance text-foreground">
+          Page not found.
+        </h1>
+        <p class="mt-4 max-w-[52ch] text-lg leading-relaxed text-editor-text-dim">
+          The page you were looking for doesn't exist or has moved.
+        </p>
+        <a
+          href="/"
+          class="mt-8 inline-block font-mono text-sm font-medium text-cardinal-700 underline underline-offset-2 hover:no-underline"
+        >cd ~ — back to home</a>
+      </div>
+    </div>
+  </div>
+</BaseLayout>

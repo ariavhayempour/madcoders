@@ -8,9 +8,11 @@ type SqlImpl = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<
 async function withMockedSql(impl: SqlImpl) {
   vi.resetModules();
   const sql = vi.fn(impl);
+  const purgeEventsCache = vi.fn(async () => {});
   vi.doMock(src('db/client'), () => ({ sql }));
+  vi.doMock(src('lib/cache-headers'), () => ({ purgeEventsCache }));
   const mod = await import('../../src/db/event');
-  return { ...mod, sql };
+  return { ...mod, sql, purgeEventsCache };
 }
 
 const call = (sql: ReturnType<typeof vi.fn>, i: number) =>
@@ -30,6 +32,7 @@ const row = {
 
 afterEach(() => {
   vi.doUnmock(src('db/client'));
+  vi.doUnmock(src('lib/cache-headers'));
   vi.resetModules();
 });
 
@@ -123,5 +126,41 @@ describe('deleteEvent', () => {
     expect(sqlText).toMatch(/DELETE FROM events/i);
     expect(sqlText).toMatch(/DELETE FROM rsvps/i);
     expect(values(sql, 0)).toContain(42);
+  });
+});
+
+describe('events CDN cache purge', () => {
+  const input: EventInput = { date: '2026-09-12', title: 'Kickoff', time: '', location: '' };
+
+  it('purges after an insert', async () => {
+    const { insertEvent, purgeEventsCache } = await withMockedSql(async () => [row]);
+    await insertEvent(input);
+    expect(purgeEventsCache).toHaveBeenCalledTimes(1);
+  });
+
+  it('purges after an update that found its row', async () => {
+    const { updateEvent, purgeEventsCache } = await withMockedSql(async () => [row]);
+    await updateEvent(1, input);
+    expect(purgeEventsCache).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips the purge when the update matched no row', async () => {
+    const { updateEvent, purgeEventsCache } = await withMockedSql(async () => []);
+    expect(await updateEvent(999, input)).toBeNull();
+    expect(purgeEventsCache).not.toHaveBeenCalled();
+  });
+
+  it('purges after a delete', async () => {
+    const { deleteEvent, purgeEventsCache } = await withMockedSql(async () => []);
+    await deleteEvent(1);
+    expect(purgeEventsCache).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not purge when the write throws', async () => {
+    const { insertEvent, purgeEventsCache } = await withMockedSql(async () => {
+      throw new Error('db down');
+    });
+    await expect(insertEvent(input)).rejects.toThrow('db down');
+    expect(purgeEventsCache).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,7 @@
 import { sql } from './client';
 import type { EventRow } from './schema';
 import { slugifyEvent, type EventInput } from '../lib/event-validation';
+import { purgeEventsCache } from '../lib/cache-headers';
 
 // Postgres unique_violation — the slug UNIQUE constraint is the collision arbiter.
 const UNIQUE_VIOLATION = '23505';
@@ -25,7 +26,7 @@ export async function getEvent(id: number): Promise<EventRow | null> {
 export async function insertEvent(input: EventInput): Promise<EventRow> {
   const { date, title, time, location } = normalize(input);
   const base = slugifyEvent(date, input.title);
-  return withUniqueSlug(base, async (slug) => {
+  const row = await withUniqueSlug(base, async (slug) => {
     const rows = (await sql`
       INSERT INTO events (slug, date, title, time, location)
       VALUES (${slug}, ${date}, ${title}, ${time}, ${location})
@@ -33,13 +34,15 @@ export async function insertEvent(input: EventInput): Promise<EventRow> {
     `) as EventRow[];
     return rows[0];
   });
+  await purgeEventsCache();
+  return row;
 }
 
 // Rename-cascades the new slug into rsvps.meeting so existing RSVPs stay associated (docs/claude/0013-events-admin.md).
 export async function updateEvent(id: number, input: EventInput): Promise<EventRow | null> {
   const { date, title, time, location } = normalize(input);
   const base = slugifyEvent(date, input.title);
-  return withUniqueSlug(base, async (slug) => {
+  const row = await withUniqueSlug(base, async (slug) => {
     const rows = (await sql`
       WITH prev AS (
         SELECT slug AS old_slug FROM events WHERE id = ${id}
@@ -55,6 +58,8 @@ export async function updateEvent(id: number, input: EventInput): Promise<EventR
     `) as EventRow[];
     return rows[0] ?? null;
   });
+  if (row) await purgeEventsCache();
+  return row;
 }
 
 // Removes the event and its RSVP rows (matched by slug — there is no FK) in one statement.
@@ -65,6 +70,7 @@ export async function deleteEvent(id: number): Promise<void> {
     )
     DELETE FROM rsvps WHERE meeting IN (SELECT slug FROM removed)
   `;
+  await purgeEventsCache();
 }
 
 function normalize(input: EventInput): { date: string; title: string | null; time: string | null; location: string | null } {
